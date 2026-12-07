@@ -67,8 +67,8 @@ python figures_report.py  # report figures (figures_report/)
 Video (optional, Manim):
 
 ```bash
-manim -r 1920,1080 --fps 30 -o shazam_explainer_video scene_explainer.py ShazamExplication                  # English
-VIDEO_LANG=fr manim -r 1920,1080 --fps 30 -o shazam_explainer_video_fr scene_explainer.py ShazamExplication  # French
+manim -r 1920,1080 --fps 30 -o shazam_explainer_video scene_explainer.py ShazamExplainer                  # English
+VIDEO_LANG=fr manim -r 1920,1080 --fps 30 -o shazam_explainer_video_fr scene_explainer.py ShazamExplainer  # French
 ```
 
 Video soundtrack: the snippet heard is "Vibe Ace" by Kevin MacLeod (CC BY 3.0). The background music is a chord pad

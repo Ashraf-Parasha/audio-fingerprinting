@@ -3,8 +3,8 @@ Explainer video, based on the final report: how Shazam recognises a song.
 Two versions, same animation, with English or French subtitles.
 
 Prerequisite: python shazam.py && python figures.py   (generates scene_data.npz)
-Rendering   : manim -r 1920,1080 --fps 30 -o shazam_explainer_video scene_explainer.py ShazamExplication               # English (default)
-              VIDEO_LANG=fr manim -r 1920,1080 --fps 30 -o shazam_explainer_video_fr scene_explainer.py ShazamExplication  # French
+Rendering   : manim -r 1920,1080 --fps 30 -o shazam_explainer_video scene_explainer.py ShazamExplainer               # English (default)
+              VIDEO_LANG=fr manim -r 1920,1080 --fps 30 -o shazam_explainer_video_fr scene_explainer.py ShazamExplainer  # French
 (Does not use LaTeX: Text objects only.)
 """
 import json, os, textwrap
@@ -64,7 +64,7 @@ def to_xy(f, tt):
     return np.array([X0 + (tt + 0.5) / SPEC.shape[1] * W, Y0 + (f + 0.5) / SPEC.shape[0] * H, 0])
 
 
-class ShazamExplication(Scene):
+class ShazamExplainer(Scene):
     # ---------- helpers ----------
     def say(self, txt, *anims, run_time=None, extra=0.3):
         """Subtitle on at most two lines, then the reading time (about 18 characters/s)."""
