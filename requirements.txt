@@ -1,0 +1,5 @@
+numpy
+scipy
+soundfile
+matplotlib
+manim>=0.18   # only for the video, no LaTeX needed

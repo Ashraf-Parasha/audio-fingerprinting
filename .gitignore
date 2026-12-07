@@ -1,0 +1,6 @@
+media/
+__pycache__/
+scene_data.npz
+report/*.aux
+report/*.log
+report/*.out

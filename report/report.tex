@@ -1,0 +1,373 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{report-ash}
+
+% Figure colours (shared palette), each with a meaning:
+% blue = signal and spectrogram, orange = peaks, green = fingerprints, plum = vote, grey = chance and guides.
+\colorlet{navy}{colorA}
+\colorlet{gold}{colorB}
+\colorlet{leaf}{colorC}
+\colorlet{rosy}{colorD}
+\colorlet{sky}{colorA}
+\colorlet{greyish}{colorE}
+\colorlet{bg}{black!5}
+
+\begin{document}
+
+\reporttitle{How Does Shazam Recognise a Song?}{Building a miniature Shazam to understand the algorithm}{}
+
+% ================================================================== 1
+\section{Research question}
+
+A song is playing in a café. You take out your phone, launch Shazam, and within a few seconds the title appears, even though the phone has heard only a fragment of the track, mixed with conversations, through a tiny microphone. Yet the app searches among tens of millions of titles.
+
+The question addressed in this work is deliberately simple:
+\begin{keybox}
+\centering\emph{What mechanism makes it possible to identify a track from a few seconds of listening,\\ and how many seconds are enough?}
+\end{keybox}
+
+To answer it, we rebuild the algorithm published in 2003 by Avery Wang, co-founder of Shazam (see the reference at the end of this document). We write it in about a hundred lines of Python, apply it to a small library of 7 royalty-free tracks, and then let it listen to hundreds of randomly drawn snippets. The aim is not to beat Shazam but to understand \emph{why} its method works. We will see that everything rests on a surprisingly simple idea: checking that the clues found all fall \emph{at the same moment}. Figure~\ref{fig:pipeline} summarises the approach that the following sections describe in detail.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  stage/.style={rounded corners=2pt, draw=#1, fill=#1!8, line width=0.8pt, minimum height=1.25cm,
+                text width=2.65cm, align=center, font=\footnotesize},
+  fl/.style={-{Stealth[length=2.4mm]}, line width=0.9pt, color=greyish}]
+  \node[stage=sky] (son) {\textbf{Sound}\\[1pt]{\scriptsize vibration of the air}};
+  \node[stage=navy, right=0.6cm of son] (spec) {\textbf{Spectrogram}\\[1pt]{\scriptsize picture of the sound\\ via Fourier}};
+  \node[stage=gold, right=0.6cm of spec] (const) {\textbf{Constellation}\\[1pt]{\scriptsize the energy peaks}};
+  \node[stage=leaf, right=0.6cm of const] (emp) {\textbf{Fingerprints}\\[1pt]{\scriptsize pairs of peaks}};
+  \node[stage=rosy, right=0.6cm of emp] (vote) {\textbf{Vote}\\[1pt]{\scriptsize on the offsets}};
+  \draw[fl] (son) -- (spec);
+  \draw[fl] (spec) -- (const);
+  \draw[fl] (const) -- (emp);
+  \draw[fl] (emp) -- (vote);
+  \node[below=0.55cm of emp, draw=greyish, dashed, rounded corners=3pt, font=\small, align=center, text width=4.6cm]
+       (base) {\textbf{Phone book} (hash table)\\{\scriptsize 143,251 fingerprints of the 7 tracks}};
+  \draw[fl] (emp) -- (base);
+  \draw[fl] (base.east) -| (vote.south);
+  \node[right=0.35cm of vote, font=\small\bfseries, color=rosy, align=center] (titre) {``Vibe Ace''\\[-1pt]{\scriptsize\color{black}\mdseries at 20.3 s}};
+  \draw[fl] (vote) -- (titre);
+\end{tikzpicture}}
+\caption{The recognition pipeline. The library tracks go through the first four stages once to fill the phone book; an unknown snippet then goes through them in turn, and the vote names the track and the moment at which the snippet starts.}
+\label{fig:pipeline}
+\end{figure}
+
+% ================================================================== 2
+\section{Definitions}
+
+This section explains, with no prior knowledge of signal processing, the terms used in the rest of the report.
+
+\begin{defn}{Digital sound}
+Sound is a vibration of the air. A microphone converts it into a curve that rises and falls very quickly, and the computer keeps one value at regular intervals: this is \emph{sampling}. At $f_s = 11{,}025$ values per second, 3 seconds of music become a list of 33,075 numbers. In this form, two recordings of the same track hardly look alike: a slight shift or a change in volume alters every number. Another representation is therefore needed.
+\end{defn}
+
+\begin{defn}{Frequency}
+A musical note is a regular vibration; the number of vibrations per second, measured in hertz (Hz), is its frequency. A bass vibrates at a few tens of hertz, the concert A at 440~Hz, a cymbal at several thousand. A real sound is a mixture of many frequencies played at the same time.
+\end{defn}
+
+\begin{defn}{Fourier transform}
+The mathematical tool that untangles this mixture: from the curve of the sound, it tells how much of each frequency it contains. It can be seen as a prism that splits white light into colours, applied to sound.
+\end{defn}
+
+\begin{defn}{Sliding window}
+Music changes constantly: the Fourier transform of an entire track would mix all its notes together. The sound is therefore cut into short slices of 93~milliseconds that overlap by half (Figure~\ref{fig:window}), and Fourier is applied to each one. Each slice is smoothed at its edges by a \emph{Hann window}, a bell shape that avoids abrupt cuts.
+\end{defn}
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[x=1.15cm,y=0.75cm]
+  \draw[greyish, line width=0.6pt, domain=0:11.5, samples=400, smooth]
+    plot (\x, {0.55*sin(400*\x)*(0.6+0.4*sin(60*\x)) + 0.25*sin(1300*\x)});
+  \foreach \c/\col in {1.5/solid, 3.0/dashed, 4.5/solid, 6.0/dashed, 7.5/solid} {
+    \draw[navy, \col, line width=1pt, domain=\c-1.5:\c+1.5, samples=60, smooth]
+      plot (\x, {1.25*(sin(60*(\x-\c+1.5)))^2 + 0.05});
+  }
+  \draw[decorate,decoration={brace,mirror,amplitude=5pt}] (0,-1.1) -- (3,-1.1)
+    node[midway,below=5pt,font=\scriptsize]{one window: $N=1024$ values (93 ms)};
+  \draw[decorate,decoration={brace,amplitude=5pt}] (1.5,1.55) -- (3,1.55)
+    node[midway,above=5pt,font=\scriptsize]{hop $H = 512$ (46 ms)};
+  \node[font=\scriptsize, greyish] at (10.0,1.5) {\dots and so on until the end};
+  \draw[-{Stealth}, greyish, line width=0.8pt] (11.8,0) -- (12.6,0) node[right,font=\scriptsize,black,align=left]{one column\\of the spectro-\\gram per\\window};
+\end{tikzpicture}}
+\caption{The sliding-window Fourier transform. The signal (grey) is multiplied by a bell-shaped window, the frequency content of this 93~ms piece is computed, then the window moves forward by 46~ms and the process starts again.}
+\label{fig:window}
+\end{figure}
+
+\begin{defn}{Spectrogram}
+Placing the results of all windows side by side gives a picture of the sound: time on the horizontal axis, frequency on the vertical axis, and a colour that gets more intense the more strongly the frequency is present at that moment. It is the score that the machine can read (Figure~\ref{fig:constellation}, left).
+\end{defn}
+
+\begin{defn}{Energy peak}
+A point of the spectrogram that is more intense than all its close neighbours: a note that clearly stands out at a given moment. These peaks have a valuable property: if the sound is somewhat degraded, by background noise or a poor loudspeaker, the strongest points usually remain the strongest.
+\end{defn}
+
+\begin{defn}{Constellation}
+The set of peaks of a track, seen as a cloud of points on the time-frequency plane, like the bright stars of a night sky. The rest of the spectrogram is discarded: the track is reduced to a few hundred points per minute.
+\end{defn}
+
+\begin{defn}{Fingerprint}
+A single star says little: a 440~Hz note appears in thousands of songs. The stars are therefore linked in pairs. A fingerprint is the triplet $(f_1, f_2, \Delta t)$ made of the frequency of a first peak (the \emph{anchor}), that of a second peak slightly later, and the time between them (Figure~\ref{fig:pair}). It is a small code word, much rarer than an isolated note.
+\end{defn}
+
+\begin{defn}{Hashing, hash table}
+A hash table is a computer phone book: given a key, here a fingerprint, it immediately returns the list of places where this key has been encountered, without scanning the whole library. The lookup time does not depend on the number of tracks, which makes the approach practicable on millions of titles.
+\end{defn}
+
+\begin{defn}{Time offset and vote}
+When a fingerprint of the snippet is found in a track, we compute the \emph{offset}: the moment it appears in the track minus the moment it appears in the snippet. Each fingerprint found ``votes'' for its offset. If the snippet really comes from this track, all the true matches give the same offset, the moment at which the snippet starts in the track, and the votes pile up in a single bin. This is the central trick, explained in detail in Section~4.
+\end{defn}
+
+% ================================================================== 3
+\section{Methods}
+
+\subsection{The data}
+
+The library contains 7 royalty-free tracks, 8.4 minutes of music in total, taken from the examples of the Python library \texttt{librosa}. Three come from the \emph{Free Music Archive}. The styles are deliberately varied: jazz, piano ragtime, string orchestra, drum and bass.
+
+\begin{center}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrl}
+\toprule
+Track & Artist & Length & Licence \\
+\midrule
+Sweet Waltz & Setuniman & 49 s & CC BY-NC 3.0 (Freesound) \\
+Pistachio Ice Cream Ragtime & The Piano Lady & 71 s & CC BY-NC 3.0 (Freesound) \\
+Hungarian Dance No.\,5 & J.~Brahms / US Army Strings & 46 s & public domain (Musopen) \\
+Let's Go Fishin' & Karissa Hobbs & 133 s & CC BY 3.0 (Free Music Archive) \\
+Dance of the Sugar Plum Fairy & P.\,I.~Tchaikovsky / K.~MacLeod & 120 s & CC BY 3.0 (Free Music Archive) \\
+Vibe Ace & Kevin MacLeod & 62 s & CC BY 3.0 (Free Music Archive) \\
+Choice (drum and bass) & Admiral Bob & 25 s & CC BY-NC (ccMixter) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{The processing pipeline}
+
+Each track is converted to mono and resampled to 11,025 samples per second: above 5.5~kHz, there is little information useful for recognition. Its spectrogram is then computed with windows of 1024 samples (93~ms) advanced by 512 (46~ms). The peaks are the local maxima within a neighbourhood of 0.46~s by 215~Hz, provided they exceed the mean level of the spectrogram by at least 10~dB. Each peak is paired with the next 10 peaks located less than 3~seconds away, which gives about 284 fingerprints per second of music, 143,251 in total. They are stored in a hash table that maps each fingerprint to the list of (track, anchor time) pairs.
+
+To recognise a snippet, its fingerprints are computed in the same way and looked up in the table, and the histogram of offsets is built for each track. The track selected is the one whose histogram has the tallest bar; the position of this bar gives the moment at which the snippet starts.
+
+\subsection{The test protocol}
+
+For each listening length of 0.5, 1, 1.5, 2, 3 and 5 seconds, 30 snippets are drawn at random from each of the 7 tracks, giving 210 trials per length and 1,260 in total. The start times are arbitrary, hence not aligned with the window grid: the snippet does not produce exactly the same spectrogram columns as the track, which genuinely tests the method.
+
+Two checks accompany the measurement. \emph{Validation}: the winning offset must recover the actual start time of the snippet, which is known since we drew it. \emph{Control}: the same search is repeated without the vote, simply selecting the track that shares the most fingerprints with the snippet. The comparison isolates the contribution of the vote.
+
+% ================================================================== 4
+\section{Calculations}
+
+\subsection{Sliding-window Fourier transform}
+
+Let $x[n]$ be the sampled signal, $w$ the Hann window of length $N = 1024$ and $H = 512$ the hop size. The frequency content of window number $m$ is
+\[
+X(m,k) \;=\; \sum_{n=0}^{N-1} x[n + mH]\; w[n]\; e^{-2i\pi kn/N},
+\qquad w[n] = \sin^2\!\Big(\frac{\pi n}{N}\Big),
+\]
+where the index $k = 0,\dots,N/2$ identifies the frequency $f_k = k f_s/N$ and $m$ the time $t_m = mH/f_s$. With our settings, one column corresponds to $46$~ms and one row to $10.8$~Hz. The spectrogram is the magnitude in decibels:
+\[
+S(m,k) = 20\log_{10}\big|X(m,k)\big| .
+\]
+The choice of $N$ is a trade-off: a long window distinguishes close frequencies ($\Delta f = f_s/N$) but locates events poorly in time ($\Delta t = N/f_s$), and vice versa. One cannot win on both fronts at once: here $\Delta f\,\Delta t = 1$ whatever $N$. This is Gabor's uncertainty principle.
+
+\subsection{Constellation and fingerprints}
+
+Let $\mathcal V(m,k)$ denote the neighbourhood of 10 columns by 20 rows centred on $(m,k)$, and $\overline S$ the mean of the spectrogram. The constellation is
+\[
+\mathcal P = \Big\{ (m,k) \;:\; S(m,k) = \max_{\mathcal V(m,k)} S \quad\text{and}\quad S(m,k) > \overline S + 10~\text{dB} \Big\}.
+\]
+With the peaks sorted in time, each anchor $(m_1,k_1)$ is paired with the next 10 peaks $(m_2,k_2)$ such that $0 < m_2 - m_1 \le 64$. The table stores
+\[
+h = (k_1,\; k_2,\; m_2 - m_1) \;\longmapsto\; (s,\; m_1),
+\]
+where $s$ is the track number. Why pairs? A single peak can take only 513 frequency values; a pair can take up to $513 \times 513 \times 64 \approx 1.7\cdot 10^{7}$. A fingerprint is thus about thirty thousand times more specific than an isolated note. And since it contains only the gap $\Delta t$, it does not depend on when listening started.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{0.78\linewidth}{!}{%
+\begin{tikzpicture}[x=0.9cm,y=0.62cm]
+  \fill[bg] (0,0) rectangle (12,5.6);
+  \draw[-{Stealth}, greyish] (0,0) -- (12.4,0) node[right,font=\scriptsize,black]{time};
+  \draw[-{Stealth}, greyish] (0,0) -- (0,6.0) node[above,font=\scriptsize,black]{frequency};
+  \foreach \t/\f in {0.6/1.2, 1.3/4.6, 2.2/0.6, 3.1/3.8, 4.4/1.9, 4.8/5.0, 5.9/2.8, 6.6/0.9, 7.5/4.2, 8.3/1.6, 9.1/3.3, 10.2/0.7, 10.8/4.8, 11.5/2.4}
+     \fill[gold] (\t,\f) circle (2.4pt);
+  \draw[leaf, dashed, line width=0.7pt, rounded corners=2pt] (3.4,0.25) rectangle (8.0,5.4);
+  \node[leaf, font=\scriptsize, align=center] at (5.7,5.95) {target zone: the following peaks};
+  \fill[leaf] (3.1,3.8) circle (3.2pt);
+  \node[left, font=\scriptsize, leaf] at (3.0,3.8) {anchor};
+  \foreach \t/\f in {4.4/1.9, 4.8/5.0, 5.9/2.8, 6.6/0.9, 7.5/4.2}
+     \draw[leaf!45, line width=0.7pt] (3.1,3.8) -- (\t,\f);
+  \draw[leaf, line width=1.6pt] (3.1,3.8) -- (5.9,2.8);
+  \draw[densely dotted, greyish] (3.1,3.8) -- (3.1,0);
+  \draw[densely dotted, greyish] (5.9,2.8) -- (5.9,0);
+  \draw[{Stealth}-{Stealth}, black, line width=0.6pt] (3.1,-0.55) -- node[below,font=\scriptsize]{$\Delta t$} (5.9,-0.55);
+  \draw[densely dotted, greyish] (3.1,3.8) -- (0,3.8) node[left,font=\scriptsize,black]{$f_1$};
+  \draw[densely dotted, greyish] (5.9,2.8) -- (0,2.8) node[left,font=\scriptsize,black]{$f_2$};
+  \node[draw=leaf, fill=white, rounded corners=2pt, font=\small, right] at (8.5,-1.25) {fingerprint $= (f_1,\, f_2,\, \Delta t)$};
+\end{tikzpicture}}
+\caption{Building the fingerprints. Each star serves in turn as an anchor and is linked to the peaks in its target zone. The highlighted pair gives the fingerprint $(f_1, f_2, \Delta t)$, stored in the phone book with the track number and the anchor time.}
+\label{fig:pair}
+\end{figure}
+
+\subsection{The vote on offsets}
+
+For each fingerprint $h$ of the snippet, occurring at time $m'$, and each entry $(s, m)$ of the table associated with $h$, the offset $\delta = m - m'$ is recorded. The score of a track is the height of the tallest bar in its offset histogram:
+\[
+\text{score}(s) = \max_{\delta}\; \#\big\{\, (h, m', m) \;:\; m - m' = \delta \,\big\},
+\qquad
+\hat s = \arg\max_s\, \text{score}(s),
+\qquad
+\hat\tau = \hat\delta\,\frac{H}{f_s}.
+\]
+
+\textbf{Why the correct track produces a bar.} Suppose that the snippet starts at time $\tau$ of track $s$. A peak heard at time $m'$ of the snippet is the same as the one located at time $m = m' + \tau f_s/H$ of the track. This holds for \emph{all} true matches: they all share the same offset $\delta = \tau f_s / H$. The score of the correct track is therefore close to the number of fingerprints found, which grows in proportion to the listening length $d$.
+
+\textbf{Why a wrong track does not.} Chance coincidences have no reason to line up: they are spread more or less at random over the $L$ possible offsets. Take the real example of Figure~\ref{fig:offsets}. The Sugar Plum Fairy lasts 120~s, i.e.\ $L \approx 2{,}580$ possible offsets, and shares $M = 62$ fingerprints with the ``Vibe Ace'' snippet. If these 62 votes fall at random, the expected number of bins receiving at least $k$ votes is approximately
+\[
+L \binom{M}{k} L^{-k} \;\approx\;
+\begin{cases}
+0.73 & \text{for } k = 2,\\
+0.006 & \text{for } k = 3.
+\end{cases}
+\]
+We therefore expect a tallest bar of 2, which is what we observe. The correct track has 174.
+
+\begin{figure}[htbp]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[x=0.55cm,y=0.5cm]
+  % snippet
+  \node[font=\small\bfseries, anchor=east] at (-0.3,6.6) {snippet};
+  \fill[bg] (0,6.1) rectangle (6,7.1);
+  \foreach \t in {0.8,2.1,3.0,4.6,5.4} \fill[gold] (\t,6.6) circle (2.6pt);
+  \node[font=\scriptsize, greyish] at (3,7.55) {times $m'$};
+  % track
+  \node[font=\small\bfseries, anchor=east] at (-0.3,4.2) {track};
+  \fill[bg] (0,3.7) rectangle (20,4.7);
+  \foreach \t in {1.2,3.3,6.2,8.6,10.8,12.1,13.0,14.6,15.4,17.8,19.0} \fill[gold] (\t,4.2) circle (2.6pt);
+  \foreach \t in {10.8,12.1,13.0,14.6,15.4} \fill[rosy] (\t,4.2) circle (3pt);
+  \draw[rosy, decorate, decoration={brace,mirror,amplitude=4pt}] (10,3.5) -- (16,3.5)
+     node[midway,below=4pt,font=\scriptsize]{same pattern, shifted by $\tau = 10$};
+  \foreach \a/\b in {0.8/10.8,2.1/12.1,3.0/13.0,4.6/14.6,5.4/15.4}
+     \draw[-{Stealth[length=1.6mm]}, rosy!70, line width=0.5pt] (\a,6.3) -- (\b,4.5);
+  \draw[-{Stealth[length=1.6mm]}, greyish!80, densely dashed, line width=0.5pt] (2.1,6.3) -- (6.2,4.5);
+  \draw[-{Stealth[length=1.6mm]}, greyish!80, densely dashed, line width=0.5pt] (4.6,6.3) -- (17.8,4.5);
+  % histogram
+  \begin{scope}[shift={(23,3.3)}]
+    \draw[greyish] (0,0) -- (9,0) node[right,font=\scriptsize,black]{$\delta$};
+    \draw[greyish] (0,0) -- (0,4.6);
+    \foreach \x/\h in {1.5/0.6, 4.1/0.6} \fill[greyish] (\x-0.25,0) rectangle (\x+0.25,\h);
+    \fill[rosy] (6.75,0) rectangle (7.25,3.6);
+    \node[font=\scriptsize, rosy, above] at (7,3.6) {5 votes};
+    \node[font=\scriptsize, below] at (7,0) {10};
+    \node[font=\scriptsize, align=center] at (4.5,-1.3) {offset histogram};
+  \end{scope}
+\end{tikzpicture}}
+\caption{The principle of the vote. True matches (solid arrows) link each peak of the snippet to its counterpart in the track: they all share the same offset $\tau$ and pile up on a single bar. Chance coincidences (dashed arrows) fall on arbitrary offsets and remain isolated.}
+\label{fig:vote}
+\end{figure}
+
+\textbf{Why it is essential at scale.} Without the vote, one would compare the total number of shared fingerprints: about $\rho\, d$ for the correct track ($\rho$ fingerprints found per second) against $M \propto d$ for a wrong one. The ratio between the two no longer depends on the listening length: listening longer does not help. With the vote, the correct track keeps a score of $\approx \rho\, d$ while the best wrong candidate stays stuck at a handful, and the gap widens with every second. In a database of millions of titles, where there will always be a wrong track with many coincidences, this is what separates a method that works from one drowned in noise.
+
+\begin{keybox}
+\textbf{Key point.} It is not the \emph{number} of shared fingerprints that identifies a track, but their \emph{temporal consistency}: true matches are all shifted by the same time, chance coincidences are not.
+\end{keybox}
+
+% ================================================================== 5
+\section{Results}
+
+The library produces 143,251 fingerprints. Building the phone book and running the 1,260 searches takes about 4 seconds in total.
+
+\subsection{An example: three seconds of ``Vibe Ace''}
+
+The snippet starts at 20.30~s into the track. Its spectrogram contains 141 peaks, which give 700 fingerprints (Figure~\ref{fig:constellation}). In the phone book, these fingerprints return 710 matches pointing to ``Vibe Ace'', 174 of which fall exactly on the same offset, 20.29~s. The best of the other tracks, the Sugar Plum Fairy, receives 62 matches but never more than 2 on the same offset (Figure~\ref{fig:offsets}).
+
+
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.88\linewidth]{../figures_report/constellation.png}
+\caption{Left, the spectrogram of the snippet: the dark columns are drum hits, the horizontal lines sustained notes. Right, the constellation of 141 peaks and some of the pairs that form the fingerprints.}
+\label{fig:constellation}
+\vspace{0.6em}
+\centering
+\includegraphics[width=0.88\linewidth]{../figures_report/offsets.png}
+\caption{Offset histograms for the ``Vibe Ace'' snippet. Left, the correct track: a bar of 174 votes stands out at 20.29~s, for an actual start at 20.30~s. Right, the best of the others: the votes are scattered.}
+\label{fig:offsets}
+\end{figure}
+
+\subsection{Over 1,260 randomly drawn snippets}
+
+\begin{center}
+\small
+\begin{tabular}{ccccc}
+\toprule
+Listening & \multicolumn{2}{c}{Correct answers (210 trials)} & \multicolumn{2}{c}{Lead over the runner-up (median)} \\
+length & with the vote & without the vote & with the vote & without the vote \\
+\midrule
+0.5 s & 91.9\% & 86.7\% & $\times 8$ & $\times 4$ \\
+1 s   & 95.7\% & 92.4\% & $\times 17$ & $\times 6$ \\
+1.5 s & 98.1\% & 97.6\% & $\times 28$ & $\times 7$ \\
+2 s   & 99.5\% & 98.1\% & $\times 40$ & $\times 8$ \\
+\textbf{3 s} & \textbf{100\%} & 99.5\% & $\times 57$ & $\times 9$ \\
+5 s   & 100\% & 100\% & $\times 87$ & $\times 9$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[!h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[name=acc, width=0.47\linewidth, height=5.2cm, xlabel={listening length (s)}, ylabel={correct answers (\%)},
+  ymin=85, ymax=101, xmin=0, xmax=5.5, xtick={0.5,1,2,3,5}, xticklabels={0.5,1,2,3,5},
+  tick label style={font=\scriptsize}, label style={font=\small}, grid=major, grid style={greyish!25},
+  legend style={font=\scriptsize, at={(0.97,0.03)}, anchor=south east}]
+  \addplot[rosy, line width=1.2pt, mark=*] coordinates {(0.5,91.9)(1,95.7)(1.5,98.1)(2,99.5)(3,100)(5,100)};
+  \addplot[greyish, line width=1.2pt, dashed, mark=square*] coordinates {(0.5,86.7)(1,92.4)(1.5,97.6)(2,98.1)(3,99.5)(5,100)};
+  \legend{with the vote, without the vote}
+\end{axis}
+\begin{axis}[at={($(acc.east)+(1.9cm,0)$)}, anchor=west, width=0.47\linewidth, height=5.2cm, xlabel={listening length (s)},
+  ylabel={lead of the correct track ($\times$)}, ymin=0, ymax=95, xmin=0, xmax=5.5, xtick={0.5,1,2,3,5}, xticklabels={0.5,1,2,3,5},
+  tick label style={font=\scriptsize}, label style={font=\small}, grid=major, grid style={greyish!25},
+  legend style={font=\scriptsize, at={(0.03,0.97)}, anchor=north west}]
+  \addplot[rosy, line width=1.2pt, mark=*] coordinates {(0.5,8.2)(1,17.25)(1.5,28.1)(2,39.9)(3,56.75)(5,86.6)};
+  \addplot[greyish, line width=1.2pt, dashed, mark=square*] coordinates {(0.5,4.4)(1,6.2)(1.5,7.0)(2,8.4)(3,8.7)(5,8.8)};
+  \legend{with the vote, without the vote}
+\end{axis}
+\end{tikzpicture}
+\caption{Left, the share of tracks correctly identified as a function of listening length. Right, the lead of the correct track over the best of the others: it grows by about $\times 17$ per second with the vote, and levels off around $\times 9$ without it.}
+\label{fig:results}
+\end{figure}
+
+\textbf{Main result: three seconds of listening are enough to identify the correct track in 100\% of the 210 trials.} With a single second, the method is already right 96 times out of 100.
+
+\textbf{Validation.} The winning offset recovers the actual start time of the snippet to within 11~ms (median), whatever the listening length. This is less than a quarter of a spectrogram column (46~ms): the algorithm knows not only \emph{which} track it is hearing, but also \emph{where} it is in that track.
+
+\textbf{Where does it go wrong?} Errors at short lengths are concentrated on ``Choice'': 11 of the 17 failures at 0.5~s, 4 of the 9 at 1~s. It is a track limited to drums and bass, whose peaks are mostly drum hits: they cover the whole spectrum and look alike from one track to another. This is the most likely explanation, which we have not tested further. From 2~s onwards, only one error out of 210 remains, on the Hungarian dance.
+
+% ================================================================== 6
+\section{Conclusion and limitations}
+
+\subsection{Key takeaways}
+
+Shazam does not recognise a melody in the sense we mean it. It turns the sound into a picture using the Fourier transform, keeps only the brightest points of that picture, and links them in pairs to create code words that are rare and easy to look up. The real trick comes next: among all the fingerprints found, it retains only those that tell the same story, that is, those that are all shifted by the same time. On our library, three seconds are enough never to make a mistake, and the winning offset also gives the position of the snippet to within a hundredth of a second.
+
+Above all, the experiment shows why the method scales. Counting shared fingerprints works almost as well on 7 tracks, but the lead of the correct track levels off. With the vote, it increases with every second of listening. It is this property, and not the quality of the fingerprints alone, that makes it possible to search among tens of millions of titles.
+
+\subsection{Limitations}
+
+\begin{itemize}[leftmargin=1.2em, itemsep=0.2em]
+\item \textbf{Clean snippets.} The snippets are taken directly from the files, with no noise, microphone or loudspeaker. This framing choice isolates the mechanism: the real Shazam must also withstand the noise of a café, which is precisely what selecting the strongest peaks is meant to achieve.
+\item \textbf{A small library.} 7 tracks and 8.4 minutes of music. On a large database, recognition rates would be lower; the lead of the correct track over the others is the indicator that extrapolates best.
+\item \textbf{Hand-tuned parameters.} The neighbourhood size, the 10~dB threshold and the number of pairs per anchor were chosen after a single comparative trial, without systematic optimisation.
+\item \textbf{No invariance to tempo or pitch.} If a track is sped up, the gaps $\Delta t$ change; if it is transposed, the frequencies $f_1$ and $f_2$ change. In both cases, the fingerprints no longer match. A cover sung by another artist is therefore not recognised.
+\item \textbf{Licences.} Three tracks are under a non-commercial licence (CC BY-NC), which suits an educational demonstration but not commercial use.
+\end{itemize}
+
+\subsection{Reference}
+
+A.~Wang (2003), \emph{An Industrial-Strength Audio Search Algorithm}, Proceedings of the 4th International Conference on Music Information Retrieval (ISMIR).
+
+\end{document}
