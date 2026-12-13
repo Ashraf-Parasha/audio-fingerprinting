@@ -12,12 +12,9 @@ Signal processing · Fourier transform · hashing · probability · Python, NumP
 Play a few seconds of a track to a phone and it returns the title, even from a database of tens of millions of songs.
 **What mechanism makes this possible, and how many seconds are enough?**
 
-## One-line answer
+## Main finding
 
-With a **3-second** snippet, the correct track is found in **210 trials out of 210** (96% with 1 second), and the start time
-of the snippet is recovered to within **11 ms** (median). The secret: shared fingerprints must **all be shifted by the same
-time**. This vote makes the gap between the correct track and the others grow with snippet length (×87 at 5 s), whereas
-without the vote it levels off at ×9.
+On the seven-track dataset, voting by time offset identifies **all 210 three-second clips**. The median error in the starting position is **11.93 ms** (about 12 ms) for these clips. With one second of audio, accuracy falls to 95.7%. Voting rewards fingerprints that point to the same offset in the reference track.
 
 ## Data
 

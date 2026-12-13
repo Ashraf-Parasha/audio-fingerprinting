@@ -128,7 +128,7 @@ When a fingerprint of the snippet is found in a track, we compute the \emph{offs
 The library contains 7 royalty-free tracks, 8.4 minutes of music in total, taken from the examples of the Python library \texttt{librosa}. Three come from the \emph{Free Music Archive}. The styles are deliberately varied: jazz, piano ragtime, string orchestra, drum and bass.
 
 \begin{center}
-\small\setlength{\tabcolsep}{4pt}
+\small\setlength{\tabcolsep}{2.4pt}
 \begin{tabular}{llrl}
 \toprule
 Track & Artist & Length & Licence \\
@@ -343,7 +343,7 @@ length & with the vote & without the vote & with the vote & without the vote \\
 
 \textbf{Main result: three seconds of listening are enough to identify the correct track in 100\% of the 210 trials.} With a single second, the method is already right 96 times out of 100.
 
-\textbf{Validation.} The winning offset recovers the actual start time of the snippet to within 11~ms (median), whatever the listening length. This is less than a quarter of a spectrogram column (46~ms): the algorithm knows not only \emph{which} track it is hearing, but also \emph{where} it is in that track.
+\textbf{Validation.} On three-second clips, the median start-time error is 11.93~ms, or about 12~ms. Across clip lengths, the median ranges from 10.66 to 13.42~ms, compared with a 46~ms spectrogram step.
 
 \textbf{Where does it go wrong?} Errors at short lengths are concentrated on ``Choice'': 11 of the 17 failures at 0.5~s, 4 of the 9 at 1~s. It is a track limited to drums and bass, whose peaks are mostly drum hits: they cover the whole spectrum and look alike from one track to another. This is the most likely explanation, which we have not tested further. From 2~s onwards, only one error out of 210 remains, on the Hungarian dance.
 
