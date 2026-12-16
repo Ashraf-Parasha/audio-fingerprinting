@@ -5,7 +5,7 @@ Signal processing · Fourier transform · hashing · probability · Python, NumP
 
 ![Peak constellation of a snippet](figures/constellation.png)
 
-📄 [PDF report (8 pages)](shazam_report.pdf) · 🎬 [Explainer video (about 6 min)](shazam_explainer_video.mp4) · 🇫🇷 [French version of this project](https://github.com/Ashraf-Parasha/shazam-reconnaissance)
+📄 [PDF report (7 pages)](shazam_report.pdf) · 🎬 [Explainer video (about 6 min)](shazam_explainer_video.mp4) · 🇫🇷 [French version of this project](https://github.com/Ashraf-Parasha/shazam-reconnaissance)
 
 ## Research question
 
@@ -81,7 +81,7 @@ Report: `cd report && pdflatex report.tex` (shared style `report-ash.sty`).
 | `figures.py`, `figures_report.py` | README and report figures |
 | `scene_explainer.py`, `soundtrack.py` | Manim explainer video and its synthesised soundtrack |
 | `audio/` | The 7 tracks and their licences |
-| `shazam_report.pdf`, `report/` | 8-page report and its LaTeX source |
+| `shazam_report.pdf`, `report/` | 7-page report and its LaTeX source |
 
 ## Reference
 

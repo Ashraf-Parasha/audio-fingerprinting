@@ -352,19 +352,13 @@ length & with the vote & without the vote & with the vote & without the vote \\
 
 \subsection{Key takeaways}
 
-Shazam does not recognise a melody in the sense we mean it. It turns the sound into a picture using the Fourier transform, keeps only the brightest points of that picture, and links them in pairs to create code words that are rare and easy to look up. The real trick comes next: among all the fingerprints found, it retains only those that tell the same story, that is, those that are all shifted by the same time. On our library, three seconds are enough never to make a mistake, and the winning offset also gives the position of the snippet to within a hundredth of a second.
-
-Above all, the experiment shows why the method scales. Counting shared fingerprints works almost as well on 7 tracks, but the lead of the correct track levels off. With the vote, it increases with every second of listening. It is this property, and not the quality of the fingerprints alone, that makes it possible to search among tens of millions of titles.
+Offset voting counts fingerprints aligned at the same time shift. On one-second clips, accuracy increases from 92.4\% to 95.7\%. All 210 three-second clips were identified, with a median position error of 11.93~ms.
 
 \subsection{Limitations}
 
-\begin{itemize}[leftmargin=1.2em, itemsep=0.2em]
-\item \textbf{Clean snippets.} The snippets are taken directly from the files, with no noise, microphone or loudspeaker. This framing choice isolates the mechanism: the real Shazam must also withstand the noise of a café, which is precisely what selecting the strongest peaks is meant to achieve.
-\item \textbf{A small library.} 7 tracks and 8.4 minutes of music. On a large database, recognition rates would be lower; the lead of the correct track over the others is the indicator that extrapolates best.
-\item \textbf{Hand-tuned parameters.} The neighbourhood size, the 10~dB threshold and the number of pairs per anchor were chosen after a single comparative trial, without systematic optimisation.
-\item \textbf{No invariance to tempo or pitch.} If a track is sped up, the gaps $\Delta t$ change; if it is transposed, the frequencies $f_1$ and $f_2$ change. In both cases, the fingerprints no longer match. A cover sung by another artist is therefore not recognised.
-\item \textbf{Licences.} Three tracks are under a non-commercial licence (CC BY-NC), which suits an educational demonstration but not commercial use.
-\end{itemize}
+The seven tracks total 8.4 minutes. All clips came directly from the catalogue. Unknown tracks, microphone recordings and background noise remain untested. Changes in tempo or pitch can alter the fingerprints.
+
+The 10~dB threshold, neighbourhood and pair count were chosen manually. Three recordings carry a non-commercial licence (CC BY-NC).
 
 \subsection{Reference}
 
